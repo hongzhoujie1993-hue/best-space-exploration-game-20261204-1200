@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starlight Prospector — survey the Veridian Reach</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05070f; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #dfe9ff; }
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #game { width: min(100vw, 177.78vh); height: min(100vh, 56.25vw); display: block; background: #070a18; }
+  .hud { position: absolute; pointer-events: none; z-index: 5; }
+  .panel { background: rgba(8, 14, 30, 0.82); border: 1px solid rgba(120, 170, 255, 0.35); border-radius: 8px; }
+  /* Top bar: resources. */
+  #topbar { top: 10px; left: 10px; display: flex; gap: 16px;
+    align-items: center; padding: 8px 16px; font-size: 13px; white-space: nowrap; }
+  #topbar .stat { display: flex; align-items: center; gap: 6px; }
+  #topbar .lbl { color: #8fa3c8; font-size: 11px; letter-spacing: 0.08em; }
+  #topbar .val { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .bar { width: 90px; height: 8px; background: rgba(255,255,255,0.12); border-radius: 4px; overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 4px; }
+  /* Objective line under the top bar. */
+  #objective { top: 54px; left: 50%; transform: translateX(-50%); font-size: 13px; color: #ffd76a;
+    padding: 5px 14px; }
+  /* Discovery log, right side. */
+  #log-panel { top: 10px; right: 10px; width: 300px; padding: 10px 12px; }
+  #log-panel h2 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.14em; color: #8fa3c8; font-weight: 600; }
+  #log-list { list-style: none; margin: 0; padding: 0; font-size: 12px; line-height: 1.45;
+    max-height: 220px; overflow: hidden; }
+  #log-list li { margin-bottom: 6px; }
+  #log-list .log-time { color: #6ee7ff; font-variant-numeric: tabular-nums; margin-right: 4px; }
+  #log-empty { color: #8fa3c8; font-size: 12px; }
+  /* Minimap, bottom right. */
+  #minimap-wrap { right: 10px; bottom: 10px; padding: 6px; }
+  #minimap-wrap .cap { font-size: 10px; letter-spacing: 0.14em; color: #8fa3c8; text-align: center; margin-top: 2px; }
+  /* Controls hint, bottom left. */
+  #hint { left: 10px; bottom: 10px; padding: 8px 12px; font-size: 12px; color: #8fa3c8; line-height: 1.6; }
+  #hint b { color: #dfe9ff; }
+  #mute-state { color: #6ee7ff; }
+  /* Scan button + progress, bottom centre. */
+  #scan-box { bottom: 12px; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: auto; }
+  #scan-btn { pointer-events: auto; cursor: pointer; border: 1px solid #6ee7ff; background: rgba(110,231,255,0.15);
+    color: #6ee7ff; font-weight: 700; letter-spacing: 0.1em; font-size: 14px; padding: 10px 26px; border-radius: 8px; }
+  #scan-btn:disabled { opacity: 0.35; cursor: default; }
+  #scan-btn:not(:disabled):hover { background: rgba(110,231,255,0.3); }
+  #scan-progress { width: 220px; height: 6px; background: rgba(255,255,255,0.12); border-radius: 3px;
+    margin: 8px auto 0; overflow: hidden; }
+  #scan-fill { height: 100%; background: #6ee7ff; width: 0%; }
+  /* Toasts, centre. */
+  #toasts { top: 96px; left: 50%; transform: translateX(-50%); text-align: center; }
+  .toast { display: inline-block; margin: 3px auto; padding: 6px 14px; border-radius: 6px; font-size: 13px;
+    background: rgba(8, 14, 30, 0.9); border: 1px solid rgba(120,170,255,0.4); }
+  .toast.good { border-color: #5fd68a; color: #b8f5cd; }
+  .toast.warn { border-color: #ff6b5e; color: #ffc4be; }
+  /* Full screens. */
+  .screen { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    background: rgba(4, 7, 16, 0.72); backdrop-filter: blur(2px); }
+  .screen h1 { font-size: 44px; margin: 0 0 6px; letter-spacing: 0.12em; color: #ffd76a; }
+  .screen h2 { font-size: 30px; margin: 0 0 8px; letter-spacing: 0.1em; }
+  .screen p { max-width: 560px; font-size: 15px; line-height: 1.6; color: #c6d4ef; margin: 8px 0; }
+  .screen .big { font-size: 20px; font-weight: 700; color: #dfe9ff; }
+  .screen button { pointer-events: auto; cursor: pointer; margin-top: 18px; border: 1px solid #ffd76a;
+    background: rgba(255, 215, 106, 0.16); color: #ffd76a; font-weight: 700; letter-spacing: 0.12em;
+    font-size: 16px; padding: 12px 34px; border-radius: 8px; }
+  .screen button:hover { background: rgba(255, 215, 106, 0.32); }
+  .screen button.ghost { border-color: rgba(120,170,255,0.5); background: transparent; color: #8fa3c8;
+    font-size: 13px; padding: 8px 20px; margin-top: 10px; }
+  #howto { text-align: left; font-size: 13px; line-height: 1.7; color: #c6d4ef;
+    background: rgba(8,14,30,0.85); border: 1px solid rgba(120,170,255,0.35); border-radius: 8px;
+    padding: 12px 18px; margin-top: 14px; }
+  #howto b { color: #dfe9ff; }
+  .hidden { display: none !important; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" aria-label="Starlight Prospector: fly the survey ship Kestrel, scan seven sites across the Veridian Reach, mine asteroids for ore, and bring the survey home"></canvas>
+
+  <div id="topbar" class="hud panel">
+    <span class="stat"><span class="lbl">FUEL</span><span class="bar"><div id="fuel-fill"></div></span><span class="val" id="fuel-text">100%</span></span>
+    <span class="stat"><span class="lbl">HULL</span><span class="bar"><div id="hull-fill"></div></span><span class="val" id="hull-text">100%</span></span>
+    <span class="stat"><span class="lbl">ORE</span><span class="val" id="ore-count">0</span></span>
+    <span class="stat"><span class="lbl">SURVEY</span><span class="val" id="survey-count">0 / 7</span></span>
+    <span class="stat"><span class="lbl">POINTS</span><span class="val" id="points-count">0</span></span>
+    <span class="stat"><span class="lbl">TIME</span><span class="val" id="time-count">00:00</span></span>
+  </div>
+  <div id="objective" class="hud panel">Survey the seven sites of the Veridian Reach</div>
+
+  <div id="log-panel" class="hud panel">
+    <h2>DISCOVERY LOG</h2>
+    <ul id="log-list"></ul>
+    <div id="log-empty">Nothing surveyed yet. Fly to a site and press E.</div>
+  </div>
+
+  <div id="minimap-wrap" class="hud panel">
+    <canvas id="minimap" width="168" height="120"></canvas>
+    <div class="cap">THE VERIDIAN REACH</div>
+  </div>
+
+  <div id="hint" class="hud panel">
+    <b>W A S D</b> fly &nbsp;·&nbsp; <b>Click</b> autopilot &nbsp;·&nbsp; <b>Space / click rock</b> mine<br>
+    <b>E</b> scan &nbsp;·&nbsp; <b>P</b> pause &nbsp;·&nbsp; <b>M</b> mute (<span id="mute-state">SOUND ON</span>) &nbsp;·&nbsp; <b>R</b> restart
+  </div>
+
+  <div id="scan-box" class="hud">
+    <button id="scan-btn" disabled>SCAN</button>
+    <div id="scan-progress" class="hidden"><div id="scan-fill"></div></div>
+  </div>
+
+  <div id="toasts" class="hud"></div>
+
+  <div id="screen-title" class="screen">
+    <h1>STARLIGHT PROSPECTOR</h1>
+    <p class="big">Survey the Veridian Reach</p>
+    <p>You are the survey ship <b>Kestrel</b>. Seven sites wait out there — desert, ocean,
+      volcano, jungle, ice, a derelict station, and a nebula that bends starlight.
+      Scan them all, mine the belt for ore, and bring the survey home to Meridian Gate.
+      Watch your fuel: the Reach is a long way from anywhere.</p>
+    <button id="start-btn">LAUNCH THE SURVEY</button>
+    <button id="title-how" class="ghost">How to fly</button>
+    <div id="howto" class="hidden">
+      <b>W / ↑</b> thrust &nbsp; <b>A D / ← →</b> turn &nbsp; <b>S / ↓</b> brake<br>
+      <b>Click</b> anywhere to set an autopilot course &nbsp;·&nbsp; <b>Space</b> or <b>click a rock</b> to fire the mining laser<br>
+      <b>E</b> scan when the prompt appears near a site &nbsp;·&nbsp; Dock at Meridian Gate to refuel<br>
+      Rocks cost hull when you hit them. Fuel cells hide in the belt.
+    </div>
+  </div>
+
+  <div id="screen-pause" class="screen hidden">
+    <h2>PAUSED</h2>
+    <p>The Kestrel holds position. The Reach waits.</p>
+    <button id="resume-btn">RESUME</button>
+  </div>
+
+  <div id="screen-over" class="screen hidden">
+    <h2>MISSION LOST</h2>
+    <p id="over-reason">The Kestrel was lost.</p>
+    <p class="big" id="over-score"></p>
+    <button id="again-btn">FLY AGAIN</button>
+  </div>
+
+  <div id="screen-win" class="screen hidden">
+    <h2>SURVEY COMPLETE</h2>
+    <p>The Kestrel docks at Meridian Gate with all seven sites charted. The Reach is on the map now — because you flew it.</p>
+    <p class="big" id="win-score"></p>
+    <p id="win-detail"></p>
+    <button id="win-again-btn">SURVEY AGAIN</button>
+  </div>
+
+  <p id="status" role="status" aria-live="polite"></p>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
